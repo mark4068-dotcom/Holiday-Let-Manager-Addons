@@ -2,6 +2,19 @@
 
 Private Home Assistant add-ons supporting Holiday Let Manager.
 
+## Paprika Recipes
+
+`paprika_recipes` provides a local searchable recipe dashboard from full
+Paprika exports or one-way Paprika Cloud downloads, with category/favourite
+filters when supplied, recipe photos and a cooking checklist. Failed refreshes
+retain the previous collection. Nothing is written back to Paprika.
+
+Version **0.3.2** is installed and working on the live Home Assistant host in
+cloud-sync mode with six-hour refreshes. The live source is this repository's
+`main/paprika_recipes` path. Recipe files, credentials and databases stay out
+of Git. See the [recipe project README](paprika_recipes/README.md) for local
+export, Home Assistant ingress and shared-folder details.
+
 ## HLM Sheets Service
 
 `hlm_sheets_service` reads the private v1.0/v1.1 published tabs from the HLM
