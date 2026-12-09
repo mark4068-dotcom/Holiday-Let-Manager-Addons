@@ -16,20 +16,43 @@ The detailed Dev HA installation procedure is in
 
 The [Sheets architecture](hlm_sheets_service/ARCHITECTURE.md) and
 [parallel feed design](hlm_sheets_service/PARALLEL_FEED_DESIGN.md) describe the
-live and candidate paths. The candidate built on 12 September 2026 remains
-under comparison; it has not replaced the production feed.
+live and candidate paths. The redesigned feed is in production. Sheets Service 0.4.1 adds booking
+generation/content verification for Skysail and Crossjack; see the
+[service freshness contract](hlm_sheets_service/README.md#booking-freshness-041).
 
 ## HLM Guest Guide
 
-`hlm_guide_calendar` reads the shared events and favourite places from the
-public My Holiday Guide page once every 24 hours. It exposes a Home
-Assistant-compatible ICS calendar, structured JSON feeds, and an admin-only
-status panel. A failed or incomplete scrape never replaces the last successful
-data.
+`hlm_guest_guide` is the local guest-facing web application for Crossjack and
+Skysail: property-specific house instructions, manuals and policy PDFs, plus a
+shared categorised places list ordered by distance from the selected property.
+Content is maintained in a private Google Sheet, with Markdown formatting and
+locally bundled emoji. The guide is installed as version **0.5.1** and ready for
+testing with the new kiosk; final kiosk layout, privacy notice and credits are
+owned by the kiosk project.
 
-The calendar/feed port is intended for the local HA network only and must not
-be forwarded through the router. Installation and Remote Calendar setup are in
-[`hlm_guide_calendar/DOCS.md`](hlm_guide_calendar/DOCS.md).
+See the [guide README](hlm_guest_guide/README.md),
+[kiosk handover and exact iframe URLs](hlm_guest_guide/KIOSK_HANDOVER.md), and
+[deployment, validation and rollback record](hlm_guest_guide/OPERATIONS.md).
+The local guide port 8099 is not intended for public internet exposure.
+
+## HLM Guide Sheets Service
+
+`hlm_guide_sheets_service` is the guide's separate private Google integration,
+installed as version **0.2.0**. It provides validated content publication,
+read-only Drive attachment access and separately authenticated usage export to
+the guide workbook. Word/Google Docs policies are served as cached local PDFs.
+Detailed kiosk usage and exact completed searches expire after 12 calendar months.
+
+It has no host port and does not replace or modify the HLM Exchange service.
+Reader/writer credentials remain in masked HA configuration. See the
+[private guide service README](hlm_guide_sheets_service/README.md).
+
+## Holiday guide calendar (external source)
+
+`hlm_guide_calendar` is retired and uninstalled from production as of 9 November
+2026. Its source is retained for history and targeted rollback. It must not be
+confused with the running `hlm_guest_guide` and private `hlm_guide_sheets_service`.
+See the [completed session report and rollback plan](hlm_ical_aggregator/session-reports/2026-11-09-old-guide-retirement.md).
 
 ## HLM iCalendar Aggregator
 
@@ -44,7 +67,7 @@ outbound-only Google Calendar publishing are documented in
 [`hlm_ical_aggregator/DOCS.md`](hlm_ical_aggregator/DOCS.md).
 The [as-built architecture](hlm_ical_aggregator/ARCHITECTURE.md) and
 [Production cutover report](hlm_ical_aggregator/session-reports/2026-09-04-icalendar-aggregator-production-cutover.md)
-record the current deployment, migration and rollback position.
+record the original deployment. The [9 November retirement report](hlm_ical_aggregator/session-reports/2026-11-09-old-guide-retirement.md) records the current 0.4.3 deployment: local booking feeds preserved, Google VisitIOW-only and old scraper uninstalled.
 
 ## IOW Ferry Status
 
@@ -73,10 +96,18 @@ See [`agents/crossjack_kiosk/README.md`](agents/crossjack_kiosk/README.md).
 - Keep the Google service-account JSON and bearer token in the masked add-on
   configuration, never in Git.
 - Do not configure an internet-facing port, ingress, or reverse proxy.
-- Do not expose the HLM Guest Guide feed port to the public internet.
+- Do not expose the guest guide or the external-source calendar feed to the public internet.
+- Keep the Guide Sheets Service internal; the kiosk must call the guest guide,
+  not Google or the private service directly.
 - Do not expose the HLM iCalendar Aggregator feed port to the public internet.
 - Keep source URLs and Google publisher credentials in runtime configuration,
   never in Git.
 - Do not expose the IOW Ferry Status API outside the trusted local network.
 - Give each kiosk its own MQTT login and never commit the live agent JSON file.
 - Keep the Chromium DevTools endpoint bound to `127.0.0.1` only.
+
+## Repository maintenance
+
+See [repository and release policy](REPOSITORY_POLICY.md) for source ownership,
+validation, update and rollback requirements. Automated checks are defined in
+`.github/workflows/checks.yml`.
