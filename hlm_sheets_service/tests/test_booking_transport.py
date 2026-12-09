@@ -92,6 +92,8 @@ def test_each_property_fails_closed(index, fault, expected):
     if fault == "projection":
         published[prop]["live_booking"] = "No" if prop == "skysail" else "Yes"
     now = NOW + timedelta(hours=2) if fault == "stale" else NOW
+    if fault == "stale":
+        commit[1][1] = now.isoformat()
     if fault == "future":
         evidence[index][2] = "2026-11-06T18:00:00Z"
     result = booking_transport_health(evidence, bookings, upstream, published, now, commit)

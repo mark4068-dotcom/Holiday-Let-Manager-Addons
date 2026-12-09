@@ -54,6 +54,7 @@ class FeedHealth:
         published = None
         evidence = []
         bookings = []
+        commit = []
         try:
             ranges = self.source.read_ranges(
                 [
