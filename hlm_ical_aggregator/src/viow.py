@@ -179,6 +179,7 @@ class ViowSource:
             "accepted_events": 0,
             "long_events_filtered": 0,
             "parse_errors": 0,
+            "not_found_events": 0,
         }
 
     def __call__(self, _url: str) -> bytes:
@@ -204,13 +205,25 @@ class ViowSource:
             time.sleep(self.delay_seconds)
             urls.update(discover(get(f"{SEARCH_URL}&p={page}")))
         parsed_events, errors = [], []
+        not_found_events = 0
         for product_id, url in urls.items():
             try:
                 time.sleep(self.delay_seconds)
                 parsed_events.append(parse_detail(get(url), url))
             except Exception as error:
+                response = getattr(error, "response", None)
+                if isinstance(error, requests.HTTPError) and response is not None and response.status_code == 404:
+                    # Listings can disappear between search discovery and detail fetch.
+                    # Treat those as tombstones, not as a broken collector.
+                    not_found_events += 1
+                    continue
                 errors.append(f"VIOW-{product_id}: {error}")
-        if not urls or len(parsed_events) / len(urls) < 0.95:
+        remaining_urls = len(urls) - not_found_events
+        if (
+            not urls
+            or not parsed_events
+            or len(parsed_events) / remaining_urls < 0.95
+        ):
             raise RuntimeError(
                 f"VIOW quality gate failed: parsed {len(parsed_events)}/{len(urls)}; "
                 + "; ".join(errors[:5])
@@ -226,6 +239,7 @@ class ViowSource:
             accepted_events=len(events),
             long_events_filtered=len(parsed_events) - len(events),
             parse_errors=len(errors),
+            not_found_events=not_found_events,
         )
         output = calendar_for(events)
         self.cache_path.parent.mkdir(parents=True, exist_ok=True)

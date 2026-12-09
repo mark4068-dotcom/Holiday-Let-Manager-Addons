@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- Treat Visit Isle of Wight detail-page 404s as removed listings instead of
+  failing the whole refresh; expose the count as `not_found_events`.
+- Keep the quality gate for empty or materially incomplete collections and
+  retain last-known-good output for genuine fetch and parsing failures.
+
 ## 0.5.0
 
 - Add an independently enabled Google booking calendar publisher for Crossjack

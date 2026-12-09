@@ -5,6 +5,9 @@ import tempfile
 import unittest
 from datetime import date
 from pathlib import Path
+from unittest.mock import patch
+
+import requests
 
 sys.path.insert(0, str(Path(__file__).parents[1] / "src"))
 
@@ -81,6 +84,45 @@ class ViowParserTests(unittest.TestCase):
             source = ViowSource(cache)
             self.assertEqual(source("ignored"), b"cached")
             self.assertTrue(source.status["using_cache"])
+
+    def test_not_found_listing_is_treated_as_removed_event(self) -> None:
+        listing = """
+        <a href="/whats-on/valid-event-p123451">Valid</a>
+        <a href="/whats-on/removed-event-p123452">Removed</a>
+        """
+
+        class Response:
+            def __init__(self, url: str, body: str = "", status_code: int = 200):
+                self.url = url
+                self.text = body
+                self.status_code = status_code
+
+            def raise_for_status(self) -> None:
+                if self.status_code >= 400:
+                    raise requests.HTTPError(
+                        f"{self.status_code} for {self.url}", response=self
+                    )
+
+        class Session:
+            headers = {}
+
+            def get(self, url: str, timeout: int) -> Response:
+                if url == "https://www.visitisleofwight.co.uk/whats-on/searchresults?sr=1&rd=on&anydate=yes":
+                    return Response(url, listing)
+                if "p123452" in url:
+                    return Response(url, status_code=404)
+                return Response(url, DETAIL)
+
+        with tempfile.TemporaryDirectory() as temporary, patch(
+            "viow.requests.Session", return_value=Session()
+        ):
+            source = ViowSource(Path(temporary) / "raw.ics", delay_seconds=0)
+            output = source("ignored")
+
+            self.assertEqual(len(Calendar.from_ical(output).walk("VEVENT")), 1)
+            self.assertEqual(source.status["not_found_events"], 1)
+            self.assertEqual(source.status["parse_errors"], 0)
+            self.assertTrue(source.cache_path.exists())
 
     def test_event_duration_is_inclusive(self) -> None:
         event = {"start": date(2026, 1, 1), "end": date(2026, 1, 31)}
