@@ -1,6 +1,6 @@
 # HLM Sheets Service add-on
 
-Version 0.4.1 exposes v1.1 from `22_parallel_ha!A1:AA3` and generates
+Version 0.5.0 exposes v1.1 from `22_parallel_ha!A1:AA3` and generates
 v1.0 compatibility from that same source. Both endpoints remain private and
 authenticated on the internal add-on network. The separately authenticated
 event append boundary is unchanged; no host port or public feed is introduced.
@@ -18,8 +18,8 @@ diagnostics. The importer heartbeat comes through `03_import_source_health!A1:K2
 Its hourly success must be at most 5,400 seconds old; failed/running attempts do
 not count as fresh. An upstream modification timestamp remains unknown if the
 calendar source supplies none. `freshness_verified` and
-`booking_transport_verified` now validate generation and content evidence for
-both properties; see Booking freshness below for the complete conditions. HTTP 200 from this route means diagnostics
+`booking_transport_verified` remain false until the intervening booking-log
+generation transport is verified. HTTP 200 from this route means diagnostics
 are readable, not that all freshness checks passed.
 
 `parallel_audit_enabled` retains its configuration name. On 0.4.0 it logs
@@ -125,32 +125,67 @@ Activate the source clock and its UTC publication before installing 0.4.0.
 See the main HLM repository's 11 October retirement session for deployment
 status, trigger ownership, the source archive and preserved operational scripts.
 
+## Committed booking snapshot transport (0.5.0)
 
-## Booking freshness (0.4.1)
+Booking freshness now has a producer-side commit protocol. The Apps Script
+publisher writes raw values directly to `04_booking_transport_health!A1:J3`
+and `05_consumed_bookings!A1:F2000`, flushes those ranges, and writes
+`06_booking_commit!A1:G2` last. The HLM service reads the commit marker and
+fails closed unless it is a fresh `committed` snapshot. `IMPORTRANGE` is no
+longer part of the operational path; it may remain in the routine workbook
+for human convenience only.
 
-The authenticated health endpoint now includes `booking_transport.properties`
-for `skysail` and `crossjack`: attempt/success times, calendar/booking generation,
-age, fresh state and a redacted error category. Overall freshness requires both
-properties, passing evaluation checks, a healthy matching calendar generation,
-matching operational booking fingerprints, and matching published current/next
-booking fields. Success expires after 90 minutes; times over two minutes ahead
-fail closed. Newly published calendar generations stay unhealthy until consumed.
+An import failure leaves the last committed snapshot untouched. A publisher
+failure therefore appears as `snapshot_stale` or `snapshot_publish_failed`,
+not as a false successful import. The publisher uses a script lock, generation
+IDs, record counts and a SHA-256 digest to prevent overlapping or partial
+publication.
 
-Evidence is imported through Routine `HLM_booking_transport` into Exchange
-`04_booking_transport_health!A1:J3`. Exchange `05_consumed_bookings!A1:F2000`
-imports the normalized HLM inputs. SHA-256 canonical rows bind evidence to data;
-independent IMPORTRANGE refreshes cannot establish freshness merely by matching
-clocks. Input capacity exhaustion fails closed. Reports concern booking transport;
-readiness/PAT provenance is separate. Evaluation and source checks remain required.
+The producer rollout requires the `HlmBookingSnapshotPublisher.gs` helper and
+the `HLM_PUBLISH_TARGET_SPREADSHEET_ID` script property (the exchange ID is
+the safe default). Run a successful import, then a controlled publisher
+failure and recovery test before changing the live add-on from 0.4.1 to 0.5.0.
 
-The existing booking importer remains append-only. Calendar date differences,
-duplicate identities and previously consumed future references disappearing
-require review and report import failure; no automatic cancellations are made.
-A wholly empty source is conservatively unverified until explicit empty-snapshot
-metadata is implemented. Source generations are checked on real successful
-no-change runs too. Last successful evidence survives failed runs and restarts.
+## Previous booking transport instrumentation
 
-Recovery: restore the bound script source from its `HLM_*_ROLLBACK_20261106`
-constant/project history, restore the prior source query from its cell note, and
-reinstall service 0.4.0. The added diagnostic tabs may remain without affecting
-booking consumers. No guest names or source URLs are emitted in health results.
+The local health endpoint now consumes optional
+`04_booking_transport_health!A1:G3` alongside the published table in the same
+batch read. Missing evidence fails closed; it does not break booking/status
+responses. Existing calendar `upstream_import.last_success_at` remains separate
+from each property's booking `last_success_at` and the service read-success clock.
+
+The exact headers are:
+
+```
+property_id,calendar_snapshot_id,booking_snapshot_id,published_snapshot_id,last_success_at,status,evaluation_timestamp
+```
+
+Provide exactly one row for `skysail` and one for `crossjack`. Generation IDs
+must be propagated from actual successful reads, never inferred from matching
+values or copied from the current calendar heartbeat after the fact. Each
+property must prove which calendar generation the booking importer consumed,
+which it successfully committed, and which the property publisher consumed.
+Preserve the last successful time on failure and set `status` to `error`.
+A successful empty booking result still needs generation evidence.
+
+`evaluation_timestamp` must identify the exact published property's
+`source_updated_at`. The publisher must commit the validated two-property
+snapshot and its evidence together, using one Google Sheets atomic batch update.
+Do not attach this evidence to independently recalculating IMPORTRANGE/formula
+outputs: matching sidecar strings alone cannot establish atomic publication.
+The producer must refuse incomplete/mixed inputs and retain last good values
+with explicit error evidence. Do not create the evidence with formulas that
+simply copy the newest heartbeat.
+
+Health reports a fresh end-to-end path only when both properties match the
+calendar generation, all timestamps are consistent, the calendar heartbeat
+is healthy, booking success is no older than 90 minutes, and evaluation/source
+checks pass. The 90-minute threshold follows the current hourly importer;
+review it if the producer schedule changes. Different/newer calendar generations
+conservatively report unhealthy until consumed by both properties.
+
+Producer instrumentation and live rollout remain pending: the booking importer
+source is absent from this checkout and Home Assistant access rejected the
+available keys. This change is a consumer validation boundary, not a completed
+end-to-end deployment. Run controlled producer failure/recovery and real booking
+change tests before enabling this as production freshness assurance.

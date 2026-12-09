@@ -12,7 +12,10 @@ NOW = datetime(2026, 9, 12, 14, tzinfo=timezone.utc)
 def source_fixture():
     rows = fixture()
     source = Mock(sheet_range="22_parallel_ha!A1:AA3")
-    source.read_ranges.return_value = [rows[1], rows[2]]
+    # FeedHealth now reads two publication ranges plus three booking snapshot
+    # ranges. Keep the transport ranges absent here to verify fail-closed
+    # behaviour in the general evaluation tests.
+    source.read_ranges.return_value = [rows[1], rows[2], [], [], []]
     return source
 
 
@@ -97,3 +100,21 @@ def test_heartbeat_failure_keeps_evaluation_diagnostics():
     result = FeedHealth(source).read(NOW)
     assert result["evaluation_fresh"] and not result["upstream_import"]["verified"]
     assert "private calendar" not in str(result)
+
+
+def test_transport_evidence_requires_a_committed_snapshot():
+    from test_import_health import heartbeat, NOW as import_now
+    from hlm_sheets_service.import_health import HEARTBEAT_RANGE
+
+    source = source_fixture()
+    model = source.read_ranges.return_value
+    for row in model[0][1:]:
+        row[V1_1_HEADERS.index("source_updated_at")] = import_now.isoformat()
+    source.read_ranges.side_effect = lambda ranges: (
+        [heartbeat()] if ranges == [HEARTBEAT_RANGE] else model
+    )
+    result = FeedHealth(source).read(import_now)
+    assert result["upstream_import"]["fresh"]
+    assert not result["booking_transport_verified"]
+    assert not result["freshness_verified"]
+    assert result["booking_transport"]["publication"]["error"] == "commit_missing"

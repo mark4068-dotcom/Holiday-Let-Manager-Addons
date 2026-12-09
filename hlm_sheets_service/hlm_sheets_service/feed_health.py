@@ -3,12 +3,12 @@
 from datetime import datetime, timezone
 from threading import Lock
 
-from .booking_transport import TRANSPORT_RANGE, BOOKINGS_RANGE, booking_transport_health
+from .booking_transport import BOOKINGS_RANGE, COMMIT_RANGE, TRANSPORT_RANGE, booking_transport_health
 from .production_health import production_record
 from .status import ContractError, build_v1_1_status_payload
 from .import_health import HEARTBEAT_RANGE, importer_health
 
-SERVICE_VERSION = "0.4.1"
+SERVICE_VERSION = "0.5.0"
 
 
 class FeedHealth:
@@ -54,12 +54,20 @@ class FeedHealth:
         published = None
         evidence = []
         bookings = []
+        commit = []
         try:
             ranges = self.source.read_ranges(
-                [self.source.sheet_range, "02_import_property_status!A6:B24", TRANSPORT_RANGE, BOOKINGS_RANGE]
+                [
+                    self.source.sheet_range,
+                    "02_import_property_status!A6:B24",
+                    TRANSPORT_RANGE,
+                    BOOKINGS_RANGE,
+                    COMMIT_RANGE,
+                ]
             )
             evidence = ranges[2] if len(ranges) > 2 else []
             bookings = ranges[3] if len(ranges) > 3 else []
+            commit = ranges[4] if len(ranges) > 4 else []
             ranges = ranges[:2]
             payload = build_v1_1_status_payload(ranges[0])
             published = payload["properties"]
@@ -106,10 +114,15 @@ class FeedHealth:
                 "evaluation_fresh_import_fresh_transport_unverified"
                 if result["upstream_import"]["fresh"] else "upstream_import_unhealthy"
             )
-        transport = booking_transport_health(evidence, bookings, result["upstream_import"], published, now)
+        transport = booking_transport_health(
+            evidence, bookings, result["upstream_import"], published, now, commit
+        )
         result["booking_transport"] = transport
         result["booking_transport_verified"] = transport["verified"]
-        result["freshness_verified"] = bool(transport["fresh"] and result["evaluation_fresh"] and not result["error"])
+        result["freshness_verified"] = bool(
+            transport["fresh"]
+            and result["evaluation_fresh"] and not result["error"]
+        )
         if result["freshness_verified"]:
             result["status"] = "fresh"
         elif not result["error"] and result["upstream_import"].get("fresh"):

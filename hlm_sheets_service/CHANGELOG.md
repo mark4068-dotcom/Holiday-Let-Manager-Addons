@@ -1,12 +1,8 @@
-# 0.4.1 — Booking transport freshness
+# 0.5.0 — Committed booking snapshot transport
 
-- Verify calendar generation consumed by the booking importer for both properties.
-- Match per-property content fingerprints against transported HLM booking inputs.
-- Verify published current/next booking dates and references against those inputs.
-- Report durable booking attempt/success times and explicit stale/error states.
-- Keep API data contracts and existing booking records intact.
-- Calendar and booking Apps Script recovery copies are embedded in their bound projects.
-- 73 release service tests pass; live source snapshot verified for both properties.
+- Require a fresh `06_booking_commit` marker before booking freshness can pass.
+- Read raw transport and booking ranges written by the Apps Script publisher.
+- Fail closed on missing, stale, partial, invalid, or failed snapshot commits.
 
 # 0.4.0 — Redesigned production feed
 
