@@ -1,3 +1,9 @@
+# 0.5.0 — Committed booking snapshot transport
+
+- Require a fresh `06_booking_commit` marker before booking freshness can pass.
+- Read raw transport and booking ranges written by the Apps Script publisher.
+- Fail closed on missing, stale, partial, invalid, or failed snapshot commits.
+
 # 0.4.0 — Redesigned production feed
 
 - Read v1.1 from 22_parallel_ha; project v1.0 from the same source.

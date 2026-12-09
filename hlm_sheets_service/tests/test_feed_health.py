@@ -97,3 +97,31 @@ def test_heartbeat_failure_keeps_evaluation_diagnostics():
     result = FeedHealth(source).read(NOW)
     assert result["evaluation_fresh"] and not result["upstream_import"]["verified"]
     assert "private calendar" not in str(result)
+
+
+def test_transport_evidence_verifies_both_properties_only_when_bound_to_output():
+    from test_import_health import heartbeat, NOW as import_now
+    from hlm_sheets_service.import_health import HEARTBEAT_RANGE
+    from hlm_sheets_service.booking_transport import HEADERS
+
+    source = source_fixture()
+    model = source.read_ranges.return_value
+    for row in model[0][1:]:
+        row[V1_1_HEADERS.index('source_updated_at')] = import_now.isoformat()
+    evidence = [HEADERS] + [
+        [p, 'generation-1', 'generation-1', 'generation-1',
+         import_now.isoformat(), 'ok', import_now.isoformat()]
+        for p in ('skysail', 'crossjack')
+    ]
+    source.read_ranges.side_effect = lambda ranges: (
+        [heartbeat()] if ranges == [HEARTBEAT_RANGE] else model + [evidence]
+    )
+    result = FeedHealth(source).read(import_now)
+    assert result['freshness_verified']
+    assert result['status'] == 'fresh'
+    evidence[2][2] = 'previous-generation'
+    result = FeedHealth(source).read(import_now)
+    assert not result['freshness_verified']
+    assert result['status'] == 'booking_transport_unhealthy'
+    assert result['booking_transport']['properties']['skysail']['fresh']
+    assert not result['booking_transport']['properties']['crossjack']['fresh']
