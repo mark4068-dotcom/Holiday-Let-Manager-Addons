@@ -1,6 +1,6 @@
 # Paprika Recipes — The recipe shelf
 
-**Live installation — 10 November 2026:** version 0.3.2 runs as `local_paprika_recipes` on the main HA host, currently in cloud mode with no host port enabled. Topgallant Recipes page 0.27.2 is connected and verified. One-way cloud support is installed for testing. Paprika Cloud published a complete collection of2,193 recipes,1,373 photos and2 favourites. The kiosk shows successful sync freshness and retains its current library until each future full refresh succeeds. The owner selected a six-hour schedule. Physical touchscreen review remains. [Deployment and rollback record](session-reports/2026-11-10-04-live-deployment.md).
+**Live installation — 15 December 2026:** version 0.3.3 is installed as `local_paprika_recipes` in cloud mode, with six-hour refreshes and no host port. The timeout recovery update adds bounded read retries and pacing. A read-only trial validated 2,241 recipes; the first live refresh is being monitored. The complete previous library remains available until publication succeeds. [Recovery and rollback record](session-reports/2026-12-15-01-sync-timeout-recovery.md).
 
 A local, read-only Paprika recipe browser for a Home Assistant dashboard. Uses Python 3.10+ and its standard library. Export mode needs no cloud account; optional cloud mode downloads from an existing Paprika account.
 
@@ -83,7 +83,7 @@ docker compose up -d --build
 
 This uses the Home Assistant base image, keeps the database in a named volume, and mounts `imports` read-only. Copy new exports into the host `imports` folder. Docker binds port 8124 on the host network interfaces. Container builds and Home Assistant deployment require verification on the target host.
 
-## One-way Paprika Cloud sync — 0.3.2 (installed for testing)
+## One-way Paprika Cloud sync — 0.3.3 recovery update
 
 The optional cloud adapter reads from Paprika Cloud into the local recipe database. It never uploads, edits or deletes anything in Paprika. Export mode remains the default. The update was authorised and installed on the live amd64 host, with cloud mode subsequently selected for testing. Corrected private sign-in and a full first cloud publication are verified. The owner selected six-hour refreshes; the service retains its last complete snapshot if a later refresh fails.
 
@@ -124,3 +124,9 @@ Real Paprika 4 export validation passed: 2,193 recipes, 50 categories and 1,373 
 ### Recipe card attribution — 0.2.1
 
 Search results include Paprika source metadata for the native kiosk cards. Topgallant displays the name, photo thumbnail, categories and supplied Author/source together, with explicit missing-value placeholders. Thumbnails use the existing photo endpoint through its authenticated HA bridge. No new export or database migration is needed for this refinement.
+
+## Connection timeout recovery —15 December 2026
+
+Version0.3.2 was found running with a retained2,213-recipe snapshot last refreshed26November11:11UTC and repeated cloud connection failures. A read-only diagnostic identified Paprika API timeouts; local DNS and verified HTTPS to the main API/storage hosts worked. A simple restart did not complete a refresh.
+
+Recovery0.3.3 adds up to three attempts for transient GET failures, waits5then15seconds between retries, allows60seconds per API read and30seconds per photo request, and spaces authenticated API reads at least two seconds apart. No automatic sign-in replay, certificate bypass or immediate authentication/rate-limit retry is allowed. The six-hour schedule and atomic snapshot replacement remain unchanged; a failed attempt keeps the complete previous library. See the latest session report for actual deployment and live validation, rather than assuming prepared source is installed.

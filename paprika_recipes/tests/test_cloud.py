@@ -1,10 +1,11 @@
 import base64
 import json
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
-from urllib.error import HTTPError
+from unittest.mock import MagicMock, patch
+from urllib.error import HTTPError, URLError
 from recipe_dashboard.cloud import Client, CloudError, CloudSource
 from recipe_dashboard.importer import normalize
 from recipe_dashboard.store import Store
@@ -174,3 +175,86 @@ class CloudTests(unittest.TestCase):
         self.assertIn(b'password=secret', login.args[1])
         self.assertEqual(read.args[0], 'https://www.paprikaapp.com/api/v2/sync/recipes')
         self.assertTrue(read.kwargs['authenticated'])
+
+
+class RetryTests(unittest.TestCase):
+    def response(self):
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.headers = {}
+        response.read.return_value = b'{"result":[]}'
+        return response
+
+    def test_transient_get_timeout_recovers_without_replaying_credentials(self):
+        client = Client('example@example.test', 'secret')
+        client.token = 'test-token'
+        with patch.object(client.opener, 'open', side_effect=[URLError(TimeoutError('SECRET')), self.response()]) as request, patch('recipe_dashboard.cloud.time.sleep') as sleep:
+            self.assertEqual(client.get('recipes'), [])
+            self.assertEqual(request.call_count, 2)
+            self.assertTrue(all(c.args[0].get_method() == 'GET' and c.args[0].data is None for c in request.call_args_list))
+            self.assertEqual(request.call_args.kwargs['timeout'], 60)
+            sleep.assert_called_once_with(5)
+
+    def test_retries_are_bounded_and_errors_are_redacted(self):
+        client = Client('example@example.test', 'secret')
+        client.token = 'test-token'
+        with patch.object(client.opener, 'open', side_effect=URLError(TimeoutError('SECRET'))) as request, patch('recipe_dashboard.cloud.time.sleep') as sleep:
+            with self.assertRaises(CloudError) as result:
+                client.get('recipes')
+            self.assertEqual(request.call_count, 3)
+            self.assertEqual(sleep.call_count, 2)
+            self.assertIn('too long', str(result.exception))
+            self.assertNotIn('SECRET', str(result.exception))
+
+    def test_login_post_is_not_automatically_replayed(self):
+        client = Client('example@example.test', 'secret')
+        with patch.object(client.opener, 'open', side_effect=URLError(TimeoutError())) as request, patch('recipe_dashboard.cloud.time.sleep') as sleep:
+            with self.assertRaises(CloudError):
+                client.login()
+            self.assertEqual(request.call_count, 1)
+            self.assertEqual(request.call_args.kwargs['timeout'], 30)
+            sleep.assert_not_called()
+
+    def test_certificate_failure_is_not_retried_or_bypassed(self):
+        client = Client('example@example.test', 'secret')
+        client.token = 'test-token'
+        with patch.object(client.opener, 'open', side_effect=URLError(ssl.SSLCertVerificationError('SECRET'))) as request, patch('recipe_dashboard.cloud.time.sleep') as sleep:
+            with self.assertRaises(CloudError) as result:
+                client.get('recipes')
+            self.assertEqual(request.call_count, 1)
+            self.assertIn('certificate', str(result.exception))
+            self.assertNotIn('SECRET', str(result.exception))
+            sleep.assert_not_called()
+
+    def test_transient_http_failure_is_retried(self):
+        client = Client('example@example.test', 'secret')
+        client.token = 'test-token'
+        with patch.object(client.opener, 'open', side_effect=[HTTPError('https://example.test', 503, 'SECRET', {}, None), self.response()]) as request, patch('recipe_dashboard.cloud.time.sleep'):
+            self.assertEqual(client.get('recipes'), [])
+            self.assertEqual(request.call_count, 2)
+
+    def test_authentication_and_rate_limits_are_not_retried(self):
+        for code in [401, 429]:
+            client = Client('example@example.test', 'secret')
+            client.token = 'test-token'
+            with patch.object(client.opener, 'open', side_effect=HTTPError('https://example.test', code, 'SECRET', {'Retry-After':'7200'}, None)) as request, patch('recipe_dashboard.cloud.time.sleep') as sleep:
+                with self.assertRaises(CloudError):
+                    client.get('recipes')
+                self.assertEqual(request.call_count, 1)
+                sleep.assert_not_called()
+                if code == 429:
+                    self.assertEqual(client.retry_after, 7200)
+
+
+    def test_api_reads_are_paced_without_delaying_photo_requests(self):
+        client = Client('example@example.test', 'secret')
+        client.token = 'test-token'
+        with patch.object(client, 'request', return_value=b'{"result":[]}') as request, patch('recipe_dashboard.cloud.time.monotonic', side_effect=[10,10,10.25,12]), patch('recipe_dashboard.cloud.time.sleep') as sleep:
+            client.get('recipes')
+            client.get('categories')
+            sleep.assert_called_once_with(1.75)
+        with patch.object(client.opener, 'open', return_value=self.response()) as request, patch('recipe_dashboard.cloud.time.sleep') as sleep:
+            client.photo('https://uploads.paprikaapp.com/image.jpg')
+            self.assertEqual(request.call_args.kwargs['timeout'],30)
+            self.assertNotIn('Authorization', request.call_args.args[0].headers)
+            sleep.assert_not_called()

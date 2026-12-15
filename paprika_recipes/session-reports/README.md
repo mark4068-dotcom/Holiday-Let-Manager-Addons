@@ -4,6 +4,12 @@ At the end of every Paprika Recipes session, write a recovery-oriented report, u
 
 ## Latest handover
 
+[15 December2026 — cloud API timeout recovery](2026-12-15-01-sync-timeout-recovery.md)
+
+Resume point: recovery 0.3.3 is installed, with bounded read retries and pacing. A read-only trial validated 2,241 recipes. First live catch-up refresh is still downloading; successful publication remains unverified and the complete 2,213-recipe snapshot is retained. Six-hour schedule unchanged; 27 tests pass. Repair branch `codex/paprika-sync-recovery-20261215`; canonical main checkout unchanged.
+
+## Earlier handover
+
 [10 November 2026 — cloud connection, photo compatibility and safe publication](2026-11-10-07-cloud-connection-and-photo-compatibility.md)
 
 Resume point: add-on0.3.2 and native panel0.27.2 are live. Full first and repeated cloud publication verified:2,193 recipes,50 categories,1,373 photos,2 favourites; six-hour interval saved/active. Existing library remains until complete successful replacement.20 companion tests pass. Actual owner-approved edit/deletion propagation and physical touchscreen review remain.

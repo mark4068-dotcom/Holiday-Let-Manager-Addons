@@ -4,6 +4,8 @@ import gzip
 import hashlib
 import io
 import json
+import logging
+import ssl
 import re
 import time
 from datetime import datetime, timezone
@@ -20,6 +22,10 @@ class CloudError(Exception):
     """Messages are deliberately safe to display; never include response bodies."""
 
 
+class TransientCloudError(CloudError):
+    """A failed read may be retried without changing Paprika data."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -30,15 +36,28 @@ class Client:
         self.email, self.password, self.token = email, password, None
         self.opener = build_opener(NoRedirect())
         self.retry_after = 0
+        self.next_read = 0.0
 
     def request(self, url, data=None, authenticated=False, photo=False):
-        headers = {'User-Agent': 'HLM-Paprika-Recipes/0.3.2', 'Accept-Encoding': 'gzip'}
+        # Only GETs are replayed. Sign-in, credentials and permanent failures are not.
+        attempts = 3 if data is None else 1
+        for attempt in range(attempts):
+            try:
+                return self._request_once(url, data, authenticated, photo)
+            except TransientCloudError:
+                if attempt + 1 == attempts:
+                    raise
+                logging.warning('Paprika read timed out or was temporarily unavailable; retry %d of %d', attempt + 2, attempts)
+                time.sleep((5, 15)[attempt])
+
+    def _request_once(self, url, data=None, authenticated=False, photo=False):
+        headers = {'User-Agent': 'HLM-Paprika-Recipes/0.3.3', 'Accept-Encoding': 'gzip'}
         if authenticated:
             headers['Authorization'] = 'Bearer ' + self.token
         if data is not None:
             headers['Content-Type'] = 'application/x-www-form-urlencoded'
         try:
-            with self.opener.open(Request(url, data=data, headers=headers), timeout=30) as response:
+            with self.opener.open(Request(url, data=data, headers=headers), timeout=60 if data is None and not photo else 30) as response:
                 limit = MAX_PHOTO if photo else MAX_RESPONSE
                 body = response.read(limit + 1)
                 if len(body) > limit:
@@ -59,9 +78,16 @@ class Client:
                 except ValueError:
                     self.retry_after = 3600
                 raise CloudError('Paprika asked us to wait before retrying.') from None
+            if exc.code in (408, 500, 502, 503, 504):
+                raise TransientCloudError('Paprika is temporarily unavailable. Previous collection retained; will retry automatically.') from None
             raise CloudError('Paprika request failed. The previous collection is retained.') from None
-        except (URLError, OSError, EOFError):
-            raise CloudError('Could not reach Paprika securely. Will retry automatically.') from None
+        except (URLError, OSError, EOFError) as exc:
+            reason = getattr(exc, 'reason', exc)
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                raise CloudError('Paprika certificate verification failed. Previous collection retained.') from None
+            if isinstance(reason, TimeoutError):
+                raise TransientCloudError('Paprika took too long to respond. Previous collection retained; will retry automatically.') from None
+            raise TransientCloudError('Could not reach Paprika. Previous collection retained; will retry automatically.') from None
 
     @staticmethod
     def result(body):
@@ -83,6 +109,11 @@ class Client:
     def get(self, path):
         if not self.token:
             self.login()
+        # Avoid bursts when catching up after an outage; only changed recipes are fetched.
+        delay = self.next_read - time.monotonic()
+        if delay > 0:
+            time.sleep(delay)
+        self.next_read = time.monotonic() + 2.0
         return self.result(self.request('https://www.paprikaapp.com/api/v2/sync/' + path,
                                         authenticated=True))
 

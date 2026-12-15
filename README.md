@@ -9,9 +9,9 @@ Paprika exports or one-way Paprika Cloud downloads, with category/favourite
 filters when supplied, recipe photos and a cooking checklist. Failed refreshes
 retain the previous collection. Nothing is written back to Paprika.
 
-Version **0.3.2** is installed and working on the live Home Assistant host in
-cloud-sync mode with six-hour refreshes. The live source is this repository's
-`main/paprika_recipes` path. Recipe files, credentials and databases stay out
+Version **0.3.3** is installed on the live Home Assistant host in cloud-sync
+mode with six-hour refreshes. The timeout recovery patch is on branch
+`codex/paprika-sync-recovery-20261215`; its first live refresh is being monitored. Recipe files, credentials and databases stay out
 of Git. See the [recipe project README](paprika_recipes/README.md) for local
 export, Home Assistant ingress and shared-folder details.
 

@@ -1,3 +1,11 @@
+## 0.3.3 — 15 December 2026
+
+- Retry transient read failures up to three attempts with bounded delays; API reads allow60seconds and photo requests30seconds.
+- Space authenticated API reads by at least two seconds to avoid bursts during catch-up.
+- Never automatically replay sign-in requests, certificate failures, authentication rejection or rate limits; preserve Retry-After handling.
+- Distinguish timeouts and certificate errors without exposing credentials or remote response bodies.
+- Keep the six-hour schedule and complete atomic library publication unchanged.
+
 ## 0.3.2 — 10 November 2026
 
 - Default cloud checks to every six hours, as requested by the owner.
