@@ -17,6 +17,15 @@ MAX_PHOTO = 2 * 1024 * 1024
 TRANSIENT_RETRIES = 3
 
 
+def log_invalid_recipe(raw, uid, position, error):
+    # JSON escaping prevents control characters in cloud data from forging log lines.
+    name = raw.get('name') if isinstance(raw, dict) else None
+    reason = str(error) if str(error) in ('A recipe has no valid name.', 'Invalid recipe categories.') else 'Invalid recipe data.'
+    print(json.dumps({'event': 'paprika_recipe_skipped', 'timestamp': datetime.now(timezone.utc).isoformat(),
+                      'position': position, 'uid': str(uid)[:128],
+                      'name': name[:200] if isinstance(name, str) else None, 'reason': reason}, ensure_ascii=True), flush=True)
+
+
 class CloudError(Exception):
     """Messages are deliberately safe to display; never include response bodies."""
 
@@ -188,10 +197,11 @@ class CloudSource:
                     continue
                 try:
                     recipe = normalize(raw)
-                except (ValueError, TypeError):
+                except (ValueError, TypeError) as exc:
                     # A single malformed cloud record must not discard the last
                     # good collection or block all other recipes from refreshing.
                     skipped += 1
+                    log_invalid_recipe(raw, uid, position, exc)
                     continue
                 recipe['_cloud_categories'] = recipe['categories'][:]
                 recipe['_cloud_hash'] = digest

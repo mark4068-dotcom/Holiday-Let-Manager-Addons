@@ -4,6 +4,10 @@ At the end of every Paprika Recipes session, write a recovery-oriented report, u
 
 ## Latest handover
 
+[30 December 2026 — skipped recipe logging](2026-12-30-02-skipped-recipe-logging.md)
+
+Version 0.3.6 adds private app-log diagnostics for malformed cloud recipes. Review the log after installing the revised app and running a refresh.
+
 [30 December 2026 — cloud refresh diagnostic](2026-12-30-01-cloud-refresh-diagnostic.md)
 
 Resume point: app 0.3.4 is deployed with credential-safe diagnostics. Cloud

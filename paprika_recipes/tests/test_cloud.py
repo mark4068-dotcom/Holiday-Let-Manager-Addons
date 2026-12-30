@@ -2,6 +2,8 @@ import base64
 import json
 import tempfile
 import unittest
+import io
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
@@ -147,6 +149,19 @@ class CloudTests(unittest.TestCase):
         self.client.hashes['a'] = '2'
         self.source.sync()
         self.assertNotIn('photo', self.client.calls)
+
+    def test_invalid_recipe_is_logged_without_contents(self):
+        self.client.items['a'].update(categories=123, notes='PRIVATE CONTENT')
+        self.client.items['b'] = {'uid': 'b', 'name': 'Toast'}
+        self.client.hashes['b'] = '2'
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.source.sync()
+        event = json.loads(output.getvalue())
+        self.assertEqual(event['uid'], 'a')
+        self.assertEqual(event['name'], 'Soup')
+        self.assertEqual(event['reason'], 'Invalid recipe categories.')
+        self.assertNotIn('PRIVATE CONTENT', output.getvalue())
 
     def test_unexpected_error_is_redacted(self):
         with patch.object(self.source, 'sync', side_effect=ValueError('PASSWORD SECRET RESPONSE')):
