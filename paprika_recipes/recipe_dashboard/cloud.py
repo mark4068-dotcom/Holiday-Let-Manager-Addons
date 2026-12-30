@@ -120,6 +120,7 @@ class CloudSource:
         self.account = hashlib.sha256(email.strip().casefold().encode()).hexdigest()
         self.interval = max(15, min(1440, int(minutes))) * 60
         self.due = 0
+        self.stage = 'idle'
 
     def progress(self, phase, **values):
         self.store.sync_status(dict(mode='cloud', phase=phase, **values))
@@ -127,13 +128,22 @@ class CloudSource:
     def poll(self):
         if time.monotonic() < self.due:
             return
+        self.stage = 'checking'
         try:
             self.progress('checking')
+            self.store.sync_diagnostic({'stage': self.stage, 'status': 'started'})
             self.sync()
             self.progress('idle', checked=datetime.now(timezone.utc).isoformat())
+            self.store.sync_diagnostic({'stage': 'complete', 'status': 'success'})
         except Exception as exc:
             # Never log exception text from remote responses or credential-bearing objects.
             self.store.error(str(exc) if isinstance(exc, CloudError) else 'Cloud refresh failed; previous collection retained.')
+            self.store.sync_diagnostic({
+                'stage': self.stage,
+                'status': 'failed',
+                'error_type': type(exc).__name__,
+                'safe_error': str(exc) if isinstance(exc, CloudError) else 'unexpected_exception',
+            })
             self.progress('error')
             self.client.token = None
         finally:
@@ -141,7 +151,9 @@ class CloudSource:
             self.client.retry_after = 0
 
     def sync(self):
+        self.stage = 'recipe_index'
         index = index_map(self.client.get('recipes'))
+        self.stage = 'categories'
         categories = self.client.get('categories')
         if not isinstance(categories, list):
             raise CloudError('Paprika category list is unsupported.')
@@ -155,6 +167,7 @@ class CloudSource:
         recipes = []
         total_bytes = 0
         for position, (uid, digest) in enumerate(index.items(), 1):
+            self.stage = 'recipe_detail'
             old = self.store.recipe(uid) if reusable else None
             if old and old.get('_cloud_hash') == digest:
                 recipe = old
@@ -172,6 +185,7 @@ class CloudSource:
                     if old and old.get('_cloud_photo_hash') and old['_cloud_photo_hash'] == raw.get('photo_hash') and old.get('photo'):
                         recipe['photo'] = old['photo']
                     else:
+                        self.stage = 'recipe_photo'
                         picture = self.client.photo(raw['photo_url'])
                         image = normalize(dict(uid=uid, name=recipe['name'], photo_data=base64.b64encode(picture).decode()))['photo']
                         if not image:
@@ -193,6 +207,7 @@ class CloudSource:
             if position == 1 or position % 25 == 0 or position == len(index):
                 self.progress('downloading', completed=position, total=len(index))
         # A concurrent Paprika edit must not publish a mixture of snapshots.
+        self.stage = 'consistency_check'
         if index_map(self.client.get('recipes')) != index or self.client.get('categories') != categories:
             raise CloudError('Paprika changed during refresh. Will retry the complete collection later.')
         self.store.replace(recipes, {'type': 'cloud', 'name': 'Paprika Cloud'}, cloud_state={'account': self.account})

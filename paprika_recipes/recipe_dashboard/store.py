@@ -42,6 +42,12 @@ class Store:
         with self.connect() as db:
             db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)', ('error', json.dumps(message)))
 
+    def sync_diagnostic(self, value):
+        """Store a credential-safe refresh diagnostic for maintainer review."""
+        with self.connect() as db:
+            db.execute('INSERT OR REPLACE INTO metadata VALUES (?,?)',
+                       ('sync_diagnostic', json.dumps(value)))
+
     def cloud_state(self):
         with self.connect() as db:
             row = db.execute("SELECT body FROM cloud_state WHERE id=1").fetchone()
