@@ -4,6 +4,13 @@ At the end of every Paprika Recipes session, write a recovery-oriented report, u
 
 ## Latest handover
 
+[30 December 2026 — cloud refresh diagnostic](2026-12-30-01-cloud-refresh-diagnostic.md)
+
+Resume point: app 0.3.4 is deployed with credential-safe diagnostics. Cloud
+refresh fails consistently at recipe-detail position 77 with a secure network
+error while the retained 2,241-recipe collection remains available. The next
+step is bounded retry/backoff or request comparison with the OEM app.
+
 [10 November 2026 — cloud connection, photo compatibility and safe publication](2026-11-10-07-cloud-connection-and-photo-compatibility.md)
 
 Resume point: add-on0.3.2 and native panel0.27.2 are live. Full first and repeated cloud publication verified:2,193 recipes,50 categories,1,373 photos,2 favourites; six-hour interval saved/active. Existing library remains until complete successful replacement.20 companion tests pass. Actual owner-approved edit/deletion propagation and physical touchscreen review remain.
