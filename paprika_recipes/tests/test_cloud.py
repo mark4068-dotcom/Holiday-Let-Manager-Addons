@@ -2,12 +2,30 @@ import base64
 import json
 import tempfile
 import unittest
+import io
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from recipe_dashboard.cloud import Client, CloudError, CloudSource
 from recipe_dashboard.importer import normalize
 from recipe_dashboard.store import Store
+
+
+class _Response:
+    headers = {}
+
+    def __init__(self, body):
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self, limit):
+        return self.body
 
 
 class FakeClient:
@@ -132,6 +150,19 @@ class CloudTests(unittest.TestCase):
         self.source.sync()
         self.assertNotIn('photo', self.client.calls)
 
+    def test_invalid_recipe_is_logged_without_contents(self):
+        self.client.items['a'].update(categories=123, notes='PRIVATE CONTENT')
+        self.client.items['b'] = {'uid': 'b', 'name': 'Toast'}
+        self.client.hashes['b'] = '2'
+        output = io.StringIO()
+        with redirect_stdout(output):
+            self.source.sync()
+        event = json.loads(output.getvalue())
+        self.assertEqual(event['uid'], 'a')
+        self.assertEqual(event['name'], 'Soup')
+        self.assertEqual(event['reason'], 'Invalid recipe categories.')
+        self.assertNotIn('PRIVATE CONTENT', output.getvalue())
+
     def test_unexpected_error_is_redacted(self):
         with patch.object(self.source, 'sync', side_effect=ValueError('PASSWORD SECRET RESPONSE')):
             self.source.poll()
@@ -164,6 +195,23 @@ class CloudTests(unittest.TestCase):
                 client.get('recipes')
         self.assertNotIn('SECRET', str(result.exception))
         self.assertEqual(client.retry_after, 7200)
+
+    def test_transient_network_failure_retries_and_recovers(self):
+        client = Client('private@example.test', 'secret')
+        with patch.object(client.opener, 'open', side_effect=[_Response(b'{"result":{"token":"t"}}'), URLError('temporary'), _Response(b'{"result":[]}')]) as opened:
+            with patch('recipe_dashboard.cloud.time.sleep') as sleep:
+                self.assertEqual(client.get('recipes'), [])
+        self.assertEqual(opened.call_count, 3)
+        sleep.assert_called_once_with(1)
+
+    def test_persistent_network_failure_is_bounded(self):
+        client = Client('private@example.test', 'secret')
+        with patch.object(client.opener, 'open', side_effect=URLError('temporary')) as opened:
+            with patch('recipe_dashboard.cloud.time.sleep') as sleep:
+                with self.assertRaises(CloudError):
+                    client.get('recipes')
+        self.assertEqual(opened.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_login_and_read_endpoint_methods(self):
         client = Client('private@example.test', 'secret')

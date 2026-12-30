@@ -1,5 +1,7 @@
 # Paprika Recipes — The recipe shelf
 
+Cloud imports log `paprika_recipe_skipped` events with the recipe name, UID, position and validation reason. Check the Paprika Recipes app log after a refresh to identify records needing review. These logs contain private recipe identifiers and should be shared with care. Skipped records are omitted from a successful published snapshot and retried on subsequent refreshes. Paprika Cloud is never modified.
+
 **Live installation — 10 November 2026:** version 0.3.2 runs as `local_paprika_recipes` on the main HA host, currently in cloud mode with no host port enabled. Topgallant Recipes page 0.27.2 is connected and verified. One-way cloud support is installed for testing. Paprika Cloud published a complete collection of2,193 recipes,1,373 photos and2 favourites. The kiosk shows successful sync freshness and retains its current library until each future full refresh succeeds. The owner selected a six-hour schedule. Physical touchscreen review remains. [Deployment and rollback record](session-reports/2026-11-10-04-live-deployment.md).
 
 A local, read-only Paprika recipe browser for a Home Assistant dashboard. Uses Python 3.10+ and its standard library. Export mode needs no cloud account; optional cloud mode downloads from an existing Paprika account.

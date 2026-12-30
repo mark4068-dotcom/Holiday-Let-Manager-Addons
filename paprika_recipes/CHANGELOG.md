@@ -1,3 +1,11 @@
+## 0.3.6 — 30 December 2026
+
+- Log skipped cloud recipe names, IDs, positions and validation reasons to the private app log for investigation. Recipe contents and credentials are excluded.
+
+## 0.3.5 — 30 December 2026
+
+- Retry transient requests and skip malformed individual cloud records while preserving the last successful snapshot on failure.
+
 ## 0.3.2 — 10 November 2026
 
 - Default cloud checks to every six hours, as requested by the owner.
