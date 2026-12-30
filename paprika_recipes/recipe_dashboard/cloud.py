@@ -167,7 +167,7 @@ class CloudSource:
         recipes = []
         total_bytes = 0
         for position, (uid, digest) in enumerate(index.items(), 1):
-            self.stage = 'recipe_detail'
+            self.stage = f'recipe_detail_{position}'
             old = self.store.recipe(uid) if reusable else None
             if old and old.get('_cloud_hash') == digest:
                 recipe = old
