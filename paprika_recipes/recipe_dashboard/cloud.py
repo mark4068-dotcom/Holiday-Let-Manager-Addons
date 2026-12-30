@@ -14,6 +14,7 @@ from .importer import normalize
 
 MAX_RESPONSE = 16 * 1024 * 1024
 MAX_PHOTO = 2 * 1024 * 1024
+TRANSIENT_RETRIES = 3
 
 
 class CloudError(Exception):
@@ -37,31 +38,38 @@ class Client:
             headers['Authorization'] = 'Bearer ' + self.token
         if data is not None:
             headers['Content-Type'] = 'application/x-www-form-urlencoded'
-        try:
-            with self.opener.open(Request(url, data=data, headers=headers), timeout=30) as response:
-                limit = MAX_PHOTO if photo else MAX_RESPONSE
-                body = response.read(limit + 1)
-                if len(body) > limit:
-                    raise CloudError('Paprika response exceeded the size limit.')
-                if response.headers.get('Content-Encoding', '').lower() == 'gzip' or body.startswith(b'\x1f\x8b'):
-                    with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
-                        body = stream.read(limit + 1)
+        for attempt in range(TRANSIENT_RETRIES):
+            try:
+                with self.opener.open(Request(url, data=data, headers=headers), timeout=30) as response:
+                    limit = MAX_PHOTO if photo else MAX_RESPONSE
+                    body = response.read(limit + 1)
                     if len(body) > limit:
                         raise CloudError('Paprika response exceeded the size limit.')
-                return body
-        except HTTPError as exc:
-            exc.close()
-            if exc.code == 401:
-                raise CloudError('Paprika sign-in expired or credentials were rejected.') from None
-            if exc.code == 429:
-                try:
-                    self.retry_after = min(86400, max(60, int(exc.headers.get('Retry-After', '3600'))))
-                except ValueError:
-                    self.retry_after = 3600
-                raise CloudError('Paprika asked us to wait before retrying.') from None
-            raise CloudError('Paprika request failed. The previous collection is retained.') from None
-        except (URLError, OSError, EOFError):
-            raise CloudError('Could not reach Paprika securely. Will retry automatically.') from None
+                    if response.headers.get('Content-Encoding', '').lower() == 'gzip' or body.startswith(b'\x1f\x8b'):
+                        with gzip.GzipFile(fileobj=io.BytesIO(body)) as stream:
+                            body = stream.read(limit + 1)
+                        if len(body) > limit:
+                            raise CloudError('Paprika response exceeded the size limit.')
+                    return body
+            except HTTPError as exc:
+                exc.close()
+                if exc.code in (500, 502, 503, 504) and attempt < TRANSIENT_RETRIES - 1:
+                    time.sleep(2 ** attempt)
+                    continue
+                if exc.code == 401:
+                    raise CloudError('Paprika sign-in expired or credentials were rejected.') from None
+                if exc.code == 429:
+                    try:
+                        self.retry_after = min(86400, max(60, int(exc.headers.get('Retry-After', '3600'))))
+                    except ValueError:
+                        self.retry_after = 3600
+                    raise CloudError('Paprika asked us to wait before retrying.') from None
+                raise CloudError('Paprika request failed. The previous collection is retained.') from None
+            except (URLError, OSError, EOFError):
+                if attempt < TRANSIENT_RETRIES - 1:
+                    time.sleep(2 ** attempt)
+                    continue
+                raise CloudError('Could not reach Paprika securely. Will retry automatically.') from None
 
     @staticmethod
     def result(body):
@@ -166,6 +174,7 @@ class CloudSource:
         reusable = previous.get('account') == self.account and self.store.status().get('source', {}).get('type') == 'cloud'
         recipes = []
         total_bytes = 0
+        skipped = 0
         for position, (uid, digest) in enumerate(index.items(), 1):
             self.stage = f'recipe_detail_{position}'
             old = self.store.recipe(uid) if reusable else None
@@ -177,7 +186,13 @@ class CloudSource:
                     raise CloudError('Paprika returned a mismatched recipe ID.')
                 if raw.get('in_trash') or raw.get('deleted'):
                     continue
-                recipe = normalize(raw)
+                try:
+                    recipe = normalize(raw)
+                except (ValueError, TypeError):
+                    # A single malformed cloud record must not discard the last
+                    # good collection or block all other recipes from refreshing.
+                    skipped += 1
+                    continue
                 recipe['_cloud_categories'] = recipe['categories'][:]
                 recipe['_cloud_hash'] = digest
                 recipe['_cloud_photo_hash'] = raw.get('photo_hash')
@@ -205,7 +220,7 @@ class CloudSource:
                 raise CloudError('Cloud collection exceeds the 512 MB limit.')
             recipes.append(recipe)
             if position == 1 or position % 25 == 0 or position == len(index):
-                self.progress('downloading', completed=position, total=len(index))
+                self.progress('downloading', completed=position, total=len(index), skipped=skipped)
         # A concurrent Paprika edit must not publish a mixture of snapshots.
         self.stage = 'consistency_check'
         if index_map(self.client.get('recipes')) != index or self.client.get('categories') != categories:
